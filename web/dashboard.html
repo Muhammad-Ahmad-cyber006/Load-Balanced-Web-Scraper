@@ -1,0 +1,914 @@
+<!doctype html>
+<!--
+  PDC Load-Balanced Scraper: dashboard page.
+
+  Who fills it in?  dashboard.py replaces the text  __DATA__  (see the <script> at the bottom)
+                    with the experiment results as JSON.
+  Who serves it?    app.py (live, with a "Run experiments" panel) or a saved copy in
+                    results/dashboard.html (offline, panel hidden).
+  Libraries?        None. Charts are drawn by hand on <canvas>.
+
+  File layout:  1. CSS   2. HTML sections   3. JavaScript (helpers -> one function per panel)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDC Load-Balanced Scraper: Dashboard</title>
+
+<style>
+  /* ---------- 1. CSS: colour variables, light + dark mode ---------- */
+  :root {
+    --bg: #0b1020;  --card: #141b34;  --ink: #e8ecff;  --mute: #8d97c4;  --line: #27305a;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5fb;  --card: #ffffff;  --ink: #14182e;  --mute: #5a6285;  --line: #dde1f0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, "Segoe UI", Arial, sans-serif; }
+
+  header { max-width: 1150px; margin: auto; padding: 34px 24px 10px; }
+  h1 { margin: 0; font-size: 32px;
+       background: linear-gradient(90deg, #4aa3ff, #b46cff, #ff7a45);
+       -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--mute); margin-top: 6px; }
+
+  main { max-width: 1150px; margin: auto; padding: 0 24px 60px; display: grid; gap: 22px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+  .card, .panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .card .big { font-size: 34px; font-weight: 800; }
+  .card .lab { color: var(--mute); font-size: 13px; }
+  .panel h2 { margin: 0 0 4px; font-size: 19px; }
+  .panel p  { margin: 0 0 12px; color: var(--mute); font-size: 13.5px; }
+
+  canvas { width: 100%; display: block; border-radius: 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  button, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+                   border-radius: 10px; padding: 7px 14px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #4aa3ff; }
+  button:disabled { opacity: .5; cursor: wait; }
+  input[type=range] { accent-color: #4aa3ff; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px;
+                 font-size: 13px; color: var(--mute); }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  @media (max-width: 850px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .tag { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px;
+         background: var(--line); color: var(--mute); }
+  pre#log { margin: 8px 0 0; max-height: 220px; overflow: auto; padding: 10px; border-radius: 10px;
+            background: var(--bg); border: 1px solid var(--line); font: 12px/1.4 Consolas, monospace; }
+  .t { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  .t th, .t td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  .t th { color: var(--mute); font-weight: 600; }
+  .idea > div { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px; font-size: 14px; }
+  .idea h3 { margin: 0 0 6px; font-size: 15px; }
+  nav.top { position: sticky; top: 0; z-index: 20; background: var(--card); border-bottom: 1px solid var(--line);
+            display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px 24px; }
+  nav.top a { color: var(--mute); text-decoration: none; padding: 4px 12px; border-radius: 99px; font-size: 13px; }
+  nav.top a:hover { background: var(--line); color: var(--ink); }
+  section[id], h2[id] { scroll-margin-top: 56px; }
+  .warn { border-color: #d9531e; }
+  .arena { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+  #livePanel { display: none; }   /* shown by JavaScript only when served by app.py */
+
+  :root { --bg:#10151c; --card:#171f29; --ink:#edf2f7; --mute:#a5b3c4; --line:#303d4b; }
+  body { font: 15px/1.65 system-ui, sans-serif; }
+  header { max-width:1440px; padding:38px 32px 28px; border-bottom:1px solid var(--line); }
+  h1 { background:none; color:var(--ink); font-size:clamp(26px,4vw,42px); letter-spacing:-1.5px; line-height:1.15; }
+  .eyebrow { color:#70d6c7; font-size:12px; font-weight:700; letter-spacing:2px; margin-bottom:12px; }
+  main { max-width:1440px; padding:24px 32px 64px; gap:24px; }
+  nav.top { justify-content:flex-start; padding:10px max(24px,calc((100vw - 1376px)/2)); background:#10151c; }
+  nav.top a { border-radius:5px; padding:7px 12px; font-weight:600; }
+  .panel,.card { border-radius:8px; padding:22px; min-width:0; }
+  .panel h2 { font-size:21px; letter-spacing:-.4px; }
+  .card { border-top:2px solid #70d6c7; }
+  .card .big { font-variant-numeric:tabular-nums; letter-spacing:-1px; }
+  button,select { border-radius:5px; min-height:40px; transition:border-color .15s,background .15s; max-width:100%; }
+  button:hover { background:#263849; } button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible { outline:2px solid #70d6c7; outline-offset:3px; }
+  #runBtn { background:#70d6c7; color:#10231f; font-weight:750; }
+  .source-label { font-size:11px; letter-spacing:1.2px; text-transform:uppercase; color:#70d6c7; font-weight:700; margin-bottom:8px; }
+  .section-title { margin:0; font-size:24px; letter-spacing:-.5px; }
+  .arena { grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr)); }
+  .grid2,.grid3 { min-width:0; } .panel { overflow-wrap:anywhere; }
+  @media(max-width:650px) { header,main { padding-left:14px;padding-right:14px; } .panel,.card {padding:14px;} nav.top {position:static;padding:8px;} .row {gap:8px;} }
+  @media(prefers-reduced-motion:reduce) { * {transition:none!important;} }
+</style>
+</head>
+
+<body>
+<!-- ================= 2. HTML sections ================= -->
+<header>
+  <div class="eyebrow">PUCIT / PARALLEL &amp; DISTRIBUTED COMPUTING</div><h1>Load-Balanced Web Scraper</h1>
+  <div class="sub">Threading vs multiprocessing vs asyncio: concurrency models and I/O-bound vs CPU-bound parallelism in Python,
+    measured on a controllable test server. <span class="tag" id="env"></span></div>
+</header>
+<nav class="top">
+  <a href="#livePanel">Run</a><a href="#secResults">Measurements</a><a href="#secIdea">The idea</a><a href="#secPick">Which to use</a><a href="#secLab">Lab</a>
+  <a href="#arenaPanel">Load balancer</a><a href="#secSim">Simulator</a>
+</nav>
+
+<main>
+  <!-- LIVE ONLY: talks to app.py -->
+  <section class="panel" id="livePanel">
+    <div class="source-label">Execution console · Python backend</div><h2>Run experiments</h2>
+    <p>This button asks <code>app.py</code> to start <code>bench.py</code>. Results appear in the charts when it finishes.</p>
+    <div class="row">
+      <select id="expSel"></select>
+      <label><input type="checkbox" id="quick" checked> quick (fewer URLs)</label>
+      <button id="runBtn">&#9654; Run</button>
+      <span role="status" aria-live="polite" class="tag" id="jobState">idle</span>
+    </div>
+    <div id="expAbout" style="color:var(--mute);font-size:13px"></div>
+    <pre id="log" hidden></pre>
+  </section>
+
+  <h2 class="section-title">Recorded benchmark overview</h2><div class="cards" id="cards"></div>
+
+  <!-- Honest warning: shown only when the saved results come from a 1-core machine -->
+  <section class="panel warn" id="coreWarn" style="display:none">
+    <h2>Read this first: these saved results come from a 1-core machine</h2>
+    <p style="margin:0">Separate processes can only run at the same time if the computer has several CPU cores.
+       On one core they take turns, so the CPU-bound charts below cannot show the benefit of multiprocessing.
+       The I/O-bound results (waiting for the network) are still valid. For the full picture run
+       <code>python bench.py --experiments all</code> on your own computer, or use the
+       <a href="#secLab" style="color:#4aa3ff">Concurrency lab</a>, which measures your cores right now.</p>
+  </section>
+
+  <section class="panel" id="secIdea">
+    <h2>The idea in plain English</h2>
+    <p>A web crawler has to download many pages. This project builds one in Python and measures three ways of doing many things at once:
+       <b>threading</b>, <b>multiprocessing</b> and <b>asyncio</b>. It also shares the work fairly between workers: that is the <b>load balancing</b>.</p>
+    <div class="idea grid2">
+      <div><h3>Concurrency vs parallelism</h3>
+        <b>Concurrency</b> means making progress on many jobs by taking turns, for example starting a new download while another one waits.
+        <b>Parallelism</b> means doing several jobs at the very same instant, which needs several CPU cores.</div>
+      <div><h3>I/O-bound work</h3>
+        The program spends most of its time <b>waiting</b> (for the network or a disk) and the CPU is idle.
+        Starting other pages during the wait gives a huge speedup. Threads and asyncio are very good at this. A crawler is mostly this.</div>
+      <div><h3>CPU-bound work</h3>
+        The program spends its time <b>computing</b> (parsing, hashing, compressing). The CPU is busy all the time, so waiting tricks do not help:
+        you need more cores working together. In Python only separate processes can do that, because threads share one lock called the GIL.</div>
+      <div><h3>Load balancing</h3>
+        Some pages are slower than others. If every worker gets a fixed share, one worker can end up with all the slow pages while the others sit idle.
+        Giving the next page to whoever is free (or least busy) keeps every worker useful.</div>
+    </div>
+    <div style="overflow-x:auto;margin-top:14px">
+    <table class="t">
+      <tr><th>Model</th><th>What it is</th><th>Good at</th><th>Weak at</th></tr>
+      <tr><td><b>Threading</b></td><td>Several workers inside one process. They share memory and the operating system switches between them.</td><td>I/O-bound work with simple code.</td><td>CPU-bound work (the GIL lets only one thread run Python at a time). Thousands of threads use a lot of memory.</td></tr>
+      <tr><td><b>Multiprocessing</b></td><td>Several separate Python processes. Each has its own memory and its own GIL.</td><td>CPU-bound work: it can use every core.</td><td>Slow to start, uses much memory, and data must be copied between processes.</td></tr>
+      <tr><td><b>Asyncio</b></td><td>One thread. A task pauses whenever it waits and the event loop runs another task meanwhile.</td><td>Thousands of simultaneous waits at very low cost.</td><td>One blocking call or heavy computation freezes every task.</td></tr>
+      <tr><td><b>Hybrid</b> (extra)</td><td>Asyncio downloads the pages and a process pool does the heavy parsing.</td><td>Mixed work: lots of waiting and lots of computing.</td><td>More moving parts to build and debug.</td></tr>
+    </table></div>
+  </section>
+
+  <section class="panel" id="secPick">
+    <h2>Which one should I use?</h2>
+    <p>Pick what your pages mostly do. The answer and the numbers come from the saved experiment results.</p>
+    <div class="row" id="pickRow"></div>
+    <div id="pickAnswer" class="idea"></div>
+  </section>
+
+  <section class="panel" id="secLab">
+    <div class="source-label">Browser experiment · not Python benchmark</div><h2>Concurrency lab</h2>
+    <p>16 small jobs. Choose the kind of job and press Run. The browser has the same two ideas as Python:
+       an <b>event loop</b> (like asyncio: one thread, jobs take turns while they wait) and <b>Web Workers</b>
+       (like multiprocessing: separate workers with their own memory that run on separate cores).
+       Python threads are not shown because JavaScript has no equivalent. For waiting jobs they behave like the event loop, for computing jobs like one-by-one.
+       The page may freeze for a moment while it computes: that is the point.</p>
+    <div class="row">
+      <select id="labKind">
+        <option value="io">Jobs that wait (I/O-bound: 80 ms pause each)</option>
+        <option value="cpu">Jobs that compute (CPU-bound: about 80 ms of maths each)</option>
+      </select>
+      <button id="labRun">&#9654; Run all three</button>
+      <span class="tag" id="labCores"></span>
+    </div>
+    <div id="labBars"></div>
+    <p id="labSay" style="margin:10px 0 0"></p>
+  </section>
+
+
+  <!-- ARENA: the 5 policies of balancer.py race on identical traffic, all maths in the browser -->
+  <section class="panel" id="arenaPanel">
+    <div class="source-label">Educational simulation · not benchmark telemetry</div><h2>Load-balancer arena</h2>
+    <p>The same requests hit all 5 policies at the same instant. Each backend serves one request at a time.
+       Squares waiting in front of a backend are queued requests (green = fresh, red = old).
+       This is a browser port of <code>balancer.py</code> + <code>lb_proxy.py</code> (picking, failover, ejection).
+       Panel 7 below has the real measurements.</p>
+    <div class="row">
+      <label>load <input type="range" id="aLoad" min="2" max="20" value="9"> <b id="aLoadV">9</b> req/s</label>
+      <label>B4 slowness <input type="range" id="aSlow" min="1" max="12" value="4"> <b id="aSlowV">x4</b></label>
+      <span id="aKill" class="row" style="margin:0"></span>
+      <select id="aSpeed"><option value="0.5">0.5x time</option><option value="1" selected>1x time</option><option value="2">2x time</option></select>
+      <button id="aPause">&#10074;&#10074; Pause</button>
+      <button id="aReset">&#8635; Reset</button>
+    </div>
+    <div class="arena" id="arenaGrid"></div>
+    <p style="margin-top:12px">Try: <b>kill B1</b> (watch failover and ejection) · <b>load 15</b> (capacity is about 13 req/s: queues explode) ·
+       <b>B4 x12</b> (a nearly dead backend: round_robin and random keep feeding it).</p>
+  </section>
+
+
+  <!-- PLAYGROUND: works with no results at all, the maths runs in your browser -->
+  <section class="panel" id="secSim">
+    <div class="source-label">Educational simulation</div><h2>Scheduling simulator</h2>
+    <p>24 pages to fetch. Light grey = waiting for the server, colour = our CPU work. Change the settings and watch the timeline (and the total time) change. This is a simplified model, the panels below show real measurements.</p>
+    <div class="row">
+      <select id="simModel">
+        <option value="sequential">sequential</option>
+        <option value="threads" selected>threads</option>
+        <option value="processes">processes</option>
+        <option value="asyncio">asyncio</option>
+      </select>
+      <label>workers: <input type="range" id="simW" min="1" max="12" value="4"> <b id="simWv">4</b></label>
+      <label>CPU per page: <input type="range" id="simCpu" min="0" max="8" value="2"> <b id="simCpuv">2</b></label>
+      <select id="simStrat"><option value="queue">shared queue</option><option value="static">static chunks</option></select>
+      <label><input type="checkbox" id="simSlow"> 4 slow pages first</label>
+      <button id="simBtn">&#9654; Play</button>
+    </div>
+    <canvas id="sim" height="250"></canvas>
+    <div id="simInfo" style="margin-top:8px"></div>
+  </section>
+
+  <section class="panel">
+    <h2 id="secResults">Real measurements: 1. Speedup race</h2>
+    <p>Pick a worker count and press Race. Bars grow to the measured speedup. Dashed line = ideal (speedup = workers).</p>
+    <div class="row">
+      <button id="raceBtn">&#9654; Race</button>
+      <label>workers: <input type="range" id="raceW" min="0" max="6" value="3"> <b id="raceWv">8</b></label>
+      <span class="legend" id="legend"></span>
+    </div>
+    <canvas id="race" height="260"></canvas>
+  </section>
+
+  <section class="panel">
+    <div class="source-label">Recorded task assignments · not live telemetry</div><h2>2. Worker replay</h2>
+    <p>Each coloured block is one URL being fetched. Rows are workers. Gaps are idle time.</p>
+    <div class="row">
+      <select id="repSel"></select>
+      <button id="repBtn">&#9654; Replay</button>
+      <input type="range" id="repT" min="0" max="1000" value="0" style="flex:1;min-width:160px">
+    </div>
+    <canvas id="replay" height="300"></canvas>
+  </section>
+
+  <section class="panel">
+    <h2>3. Why a shared queue beats static chunks</h2>
+    <p>Same threads, same pages, some pages 40x slower. Only the hand-out rule changes.</p>
+    <div class="row"><select id="skewSel"></select><button id="skewBtn">&#9654; Replay all three</button></div>
+    <div class="grid3" id="skewGrid"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel"><h2>4. When does waiting stop mattering?</h2>
+      <p>Throughput vs server latency. At 0 ms there is nothing to wait on.</p>
+      <canvas id="lat" height="260"></canvas></section>
+    <section class="panel"><h2>5. CPU crossover</h2>
+      <p>Total time as CPU work per page grows (lower is better).</p>
+      <canvas id="cpu" height="260"></canvas></section>
+  </div>
+
+  <section class="panel">
+    <h2>6. Failures vs retries</h2>
+    <p>Fraction of pages collected as the server fails more. Red = 0 retries, orange = 2, green = 5.</p>
+    <canvas id="fail" height="240"></canvas>
+  </section>
+
+  <section class="panel" id="lbPanel">
+    <h2>7. Load-balancer policies</h2>
+    <p>Total time per policy (shorter is better). "hits" = requests each backend served.
+       Needs the <b>balancer</b> / <b>proxy</b> experiments.</p>
+    <div id="lbBars"></div>
+  </section>
+</main>
+
+<script>
+/* ================= 3. JavaScript ================= */
+
+/* ---- 3.1 Data and constants ---- */
+const D = __DATA__;   // <- dashboard.py puts the results JSON here
+const COLOR = { threads: "#2a6fdb", processes: "#d9531e", asyncio: "#1a9850",
+                hybrid: "#8e44ad", sequential: "#777777" };
+const WORKER_STEPS = [1, 2, 4, 8, 16, 32, 64];      // worker counts used by the "scaling" experiment
+
+const $ = id => document.getElementById(id);          // short name for getElementById
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/* ---- 3.2 Drawing helpers ---- */
+
+/** Size a canvas for sharp (retina / Windows display-scaling) drawing and return its 2D context.
+ *  ctx.W and ctx.H hold the drawing size in CSS pixels.
+ *
+ *  BUG FIX NOTE: setting canvas.height changes the HTML "height" attribute. If we read that
+ *  attribute again on the next redraw we would multiply it by the pixel ratio every time and
+ *  the canvas would grow without limit. So the wanted height is remembered ONCE in data-h
+ *  and the CSS height is pinned, so the layout never depends on the pixel buffer size. */
+function prepareCanvas(canvas) {
+  const ratio = devicePixelRatio || 1;
+  if (!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute("height");   // remember the design height
+  const h = Number(canvas.dataset.h);
+  canvas.style.height = h + "px";                                          // fixed layout height
+  const w = canvas.clientWidth;
+  canvas.width = Math.round(w * ratio);  canvas.height = Math.round(h * ratio);   // pixel buffer
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  ctx.W = w;  ctx.H = h;
+  return ctx;
+}
+
+/** Draw the L-shaped axis lines plus the two axis titles. */
+function drawAxes(ctx, left, top, right, bottom, xTitle, yTitle) {
+  ctx.strokeStyle = cssVar("--line");  ctx.fillStyle = cssVar("--mute");
+  ctx.font = "11px system-ui";  ctx.lineWidth = 1;
+  ctx.beginPath();  ctx.moveTo(left, top);  ctx.lineTo(left, bottom);  ctx.lineTo(right, bottom);  ctx.stroke();
+  ctx.fillText(xTitle, (left + right) / 2 - 20, ctx.H - 4);
+  ctx.save();  ctx.translate(11, (top + bottom) / 2 + 20);  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(yTitle, 0, 0);  ctx.restore();
+}
+
+/** Play an animation: calls draw(progress) with progress going 0 -> 1 over `ms` milliseconds. */
+function animate(draw, ms) {
+  const start = performance.now();
+  (function frame(now) {
+    const progress = Math.min(1, (now - start) / ms);
+    draw(progress);
+    if (progress < 1) requestAnimationFrame(frame);
+  })(start);
+}
+
+/** Generic line chart. `series` = [{color, points: [[x, y], ...]}, ...]. */
+function drawLines(canvasId, series, xTitle, yTitle, logX) {
+  const ctx = prepareCanvas($(canvasId));
+  const left = 52, top = 12, right = ctx.W - 14, bottom = ctx.H - 30;
+  drawAxes(ctx, left, top, right, bottom, xTitle, yTitle);
+
+  const all = series.flatMap(s => s.points);
+  if (!all.length) return;
+  const fx = v => logX ? Math.log10(Math.max(v, 0.5)) : v;       // log scale for the x axis if asked
+  const xs = all.map(p => fx(p[0])),  ys = all.map(p => p[1]);
+  const xMin = Math.min(...xs), xMax = Math.max(...xs), yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const toX = v => left + (fx(v) - xMin) / ((xMax - xMin) || 1) * (right - left);
+  const toY = v => bottom - (v - yMin) / ((yMax - yMin) || 1) * (bottom - top);
+
+  for (const s of series) {
+    ctx.strokeStyle = ctx.fillStyle = s.color;  ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    s.points.forEach((p, i) => i ? ctx.lineTo(toX(p[0]), toY(p[1])) : ctx.moveTo(toX(p[0]), toY(p[1])));
+    ctx.stroke();
+    for (const p of s.points) { ctx.beginPath();  ctx.arc(toX(p[0]), toY(p[1]), 3.5, 0, 7);  ctx.fill(); }
+  }
+  ctx.fillStyle = cssVar("--mute");                               // x tick labels + max y value
+  [...new Set(all.map(p => p[0]))].sort((a, b) => a - b)
+    .forEach(v => ctx.fillText(v >= 1000 ? v / 1000 + "k" : v, toX(v) - 6, bottom + 13));
+  ctx.fillText(yMax.toFixed(1), 4, top + 8);
+}
+
+/** Group rows into one line per approach: rows -> [{color, points}]. */
+function seriesByApproach(rows, xKey, yKey) {
+  return ["threads", "processes", "asyncio", "hybrid"]
+    .map(a => ({ color: COLOR[a],
+                 points: rows.filter(r => r.approach === a).map(r => [r[xKey], r[yKey]]).sort((p, q) => p[0] - q[0]) }))
+    .filter(s => s.points.length);
+}
+
+/** Draw a Gantt chart (rows = workers, blocks = tasks) up to time `t`.
+ *  Returns the worker utilization so far (busy time / available time). */
+function drawGantt(ctx, timeline, color, t, top, height, left, right) {
+  const nWorkers = timeline.workers.length || 1;
+  const rowH = Math.min(22, (height - top) / nWorkers);
+  const pxPerSec = (right - left) / (timeline.end || 1);
+
+  ctx.fillStyle = cssVar("--mute");  ctx.font = "10px system-ui";
+  timeline.workers.forEach((name, i) => {                         // worker names (thinned out if many)
+    if (nWorkers <= 16 || i % Math.ceil(nWorkers / 16) === 0) ctx.fillText(name, 4, top + i * rowH + rowH * 0.7);
+  });
+  let busy = 0;
+  for (const [worker, start, end] of timeline.tasks) {
+    if (start > t) continue;                                      // not started yet at time t
+    const visibleEnd = Math.min(end, t);
+    busy += visibleEnd - start;
+    ctx.fillStyle = color;
+    ctx.fillRect(left + start * pxPerSec, top + worker * rowH + 1, Math.max(1, (visibleEnd - start) * pxPerSec), rowH - 2);
+  }
+  ctx.strokeStyle = cssVar("--ink");                              // the "now" line
+  ctx.beginPath();  ctx.moveTo(left + t * pxPerSec, top - 2);  ctx.lineTo(left + t * pxPerSec, top + nWorkers * rowH);  ctx.stroke();
+  return busy / (nWorkers * Math.max(t, 1e-9));
+}
+
+/* ---- 3.3 Header, legend, summary cards ---- */
+$("legend").innerHTML = ["threads", "processes", "asyncio", "hybrid"]
+  .map(a => `<span><i style="background:${COLOR[a]}"></i>${a}</span>`).join("");
+if (D.cores <= 1) $("coreWarn").style.display = "block";
+$("env").textContent = `Scaling records: Python ${D.python} / ${D.cores} logical core${D.cores > 1 ? "s" : ""}`;
+
+function drawCards() {
+  const best = D.scaling.reduce((a, b) => (b.speedup > a.speedup ? b : a), { speedup: 0 });
+  const baseline = D.scaling.find(r => r.approach === "sequential");
+  const peakThroughput = D.latency.length ? Math.max(...D.latency.map(r => r.throughput)) : 0;
+  const worstImbalance = D.skew.length ? Math.max(...D.skew.map(r => r.imbalance)) : 0;
+  const cards = [
+    [best.speedup ? best.speedup.toFixed(1) + "x" : "-", best.speedup ? `best speedup (${best.approach}, ${best.workers} workers)` : "no results yet: run an experiment"],
+    [baseline ? baseline.total_time.toFixed(2) + " s" : "-", "sequential baseline"],
+    [peakThroughput ? peakThroughput.toFixed(0) + "/s" : "-", "peak throughput in latency experiment"],
+    [worstImbalance ? worstImbalance.toFixed(1) + "x" : "-", "worst worker imbalance"],
+  ];
+  $("cards").innerHTML = cards.map(c => `<div class="card"><div class="big">${c[0]}</div><div class="lab">${c[1]}</div></div>`).join("");
+}
+
+/* ---- 3.4 Panel 1: speedup race ---- */
+const raceSlider = $("raceW");
+
+function drawRace(progress) {
+  const ctx = prepareCanvas($("race"));
+  const workers = WORKER_STEPS[Number(raceSlider.value)];
+  $("raceWv").textContent = workers;
+
+  const approaches = ["threads", "processes", "asyncio"];
+  const left = 70, top = 14, right = ctx.W - 20, bottom = ctx.H - 30;
+  const maxValue = Math.max(workers, ...D.scaling.map(r => r.speedup)) * 1.05;
+  const rowH = (bottom - top) / approaches.length;
+  drawAxes(ctx, left, top, right, bottom, "", "speedup");
+
+  approaches.forEach((a, i) => {
+    const run = D.scaling.find(r => r.approach === a && r.workers === workers);
+    const value = run ? run.speedup * progress : 0;
+    const barW = (right - left) * value / maxValue;
+    ctx.fillStyle = COLOR[a];  ctx.fillRect(left + 1, top + i * rowH + 10, barW, rowH - 24);
+    ctx.fillStyle = cssVar("--ink");  ctx.font = "bold 13px system-ui";
+    ctx.fillText(a, 6, top + i * rowH + rowH / 2 + 4);
+    ctx.fillText(run ? value.toFixed(1) + "x" : "n/a", left + 8 + barW, top + i * rowH + rowH / 2 + 4);
+  });
+  const idealX = left + (right - left) * workers / maxValue;       // dashed "ideal" line
+  ctx.setLineDash([5, 4]);  ctx.strokeStyle = cssVar("--mute");
+  ctx.beginPath();  ctx.moveTo(idealX, top);  ctx.lineTo(idealX, bottom);  ctx.stroke();  ctx.setLineDash([]);
+  ctx.fillStyle = cssVar("--mute");  ctx.fillText("ideal " + workers + "x", idealX - 30, bottom + 14);
+}
+$("raceBtn").onclick = () => animate(p => drawRace(1 - Math.pow(1 - p, 3)), 1400);   // ease-out curve
+raceSlider.oninput = () => drawRace(1);
+
+/* ---- 3.5 Panel 2: worker replay ---- */
+const replaySelect = $("repSel");
+D.replay.forEach((r, i) => replaySelect.add(new Option(r.name, i)));
+
+function drawReplay(fraction) {                                    // fraction 0..1 of the run's duration
+  const run = D.replay[Number(replaySelect.value)];
+  if (!run) return;
+  const ctx = prepareCanvas($("replay"));
+  const t = fraction * run.tl.end;
+  const utilization = drawGantt(ctx, run.tl, COLOR[run.approach], t, 16, ctx.H - 26, 60, ctx.W - 12);
+  ctx.fillStyle = cssVar("--ink");  ctx.font = "bold 12px system-ui";
+  ctx.fillText(`t = ${t.toFixed(2)}s   worker utilization so far: ${(utilization * 100).toFixed(0)}%`, 60, ctx.H - 6);
+}
+$("repBtn").onclick = () => animate(p => { $("repT").value = p * 1000; drawReplay(p); }, 3500);
+$("repT").oninput = e => drawReplay(e.target.value / 1000);
+replaySelect.onchange = () => drawReplay(1);
+
+/* ---- 3.6 Panel 3: queue vs static under skew ---- */
+const skewSelect = $("skewSel");
+[...new Set(D.skew.map(r => r.case))].forEach(c => skewSelect.add(new Option(c, c)));
+const STRATEGY_COLOR = { static: "#d9531e", roundrobin: "#2a6fdb", queue: "#1a9850" };
+
+function drawSkew(progress) {
+  const grid = $("skewGrid");
+  grid.innerHTML = "";
+  const runs = ["static", "roundrobin", "queue"]
+    .map(s => D.skew.find(r => r.case === skewSelect.value && r.strategy === s)).filter(Boolean);
+  const slowest = Math.max(...runs.map(r => r.tl.end), 1e-9);      // same time axis for all three
+  for (const run of runs) {
+    const box = document.createElement("div");
+    box.innerHTML = `<b>${run.strategy}</b><br><span class="tag">${run.total_time.toFixed(2)}s &middot; imbalance ${run.imbalance.toFixed(2)}</span>`;
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("height", 190);
+    box.appendChild(canvas);  grid.appendChild(box);
+    const ctx = prepareCanvas(canvas);
+    drawGantt(ctx, { ...run.tl, end: slowest }, STRATEGY_COLOR[run.strategy], progress * slowest, 6, 184, 24, ctx.W - 4);
+  }
+}
+skewSelect.onchange = () => drawSkew(1);
+$("skewBtn").onclick = () => animate(drawSkew, 3500);
+
+/* ---- 3.7 Panels 4-6: simple line charts ---- */
+function drawLineCharts() {
+  drawLines("lat", seriesByApproach(D.latency, "latency_ms", "throughput"), "server latency per page (ms)", "URLs / second", true);
+  drawLines("cpu", seriesByApproach(D.cpu, "cpu_rounds", "total_time"), "CPU work per page (sha256 rounds)", "total time (s)", true);
+  const failureLines = [[0, "#e5484d"], [2, "#f5a524"], [5, "#1a9850"]].map(([retries, color]) => ({
+    color,
+    points: D.failures.filter(r => r.retries === retries && !r.poison)
+             .map(r => [Math.round(r.fail_rate * 100), r.ok_count / r.n_urls]).sort((a, b) => a[0] - b[0]),
+  })).filter(s => s.points.length);
+  drawLines("fail", failureLines, "server failure rate (%)", "fraction collected", false);
+}
+
+/* ---- 3.7b Playground: tiny in-browser simulation (no Python needed) ---- */
+const SIM_PAGES = 24;
+const SIM_TEXT = {
+  sequential: "One worker, one page at a time. Every wait is paid in full.",
+  threads:    "Waits overlap, but CPU work takes turns (the GIL): look for coloured blocks that never overlap.",
+  processes:  "Waits AND CPU work overlap (each process has its own GIL), but starting processes costs time.",
+  asyncio:    "One thread, all waits overlap, CPU work takes turns. Cheapest per worker.",
+};
+
+/** Compute a schedule. Time unit is arbitrary (about 10 ms). Returns {tasks: [{w, start, waitEnd, cpuEnd}], end, workers}. */
+function simulate(model, workersWanted, cpu, slowFirst, strategy) {
+  const workers = model === "sequential" ? 1 : workersWanted;
+  const waits = Array.from({ length: SIM_PAGES }, (_, i) => (slowFirst && i < 4 ? 12 : 2.5));
+  const gilBound = model === "threads" || model === "asyncio";      // CPU work cannot overlap
+  const startUp = model === "processes" ? 1.5 : 0;                   // process start-up cost
+  const perTask = model === "threads" ? 0.2 : 0;                     // thread switching cost
+  const free = Array(workers).fill(startUp);                         // when each worker is next free
+  const perChunk = Math.ceil(SIM_PAGES / workers);
+  const mine = w => i => strategy === "static" && Math.floor(i / perChunk) === w;   // static: fixed share
+  let nextTask = 0, gilFree = 0;
+  const done = new Set(), tasks = [];
+
+  while (done.size < SIM_PAGES) {
+    // pick the free-est worker that still has something to do
+    let w = -1, task = -1;
+    for (let k = 0; k < workers; k++) {
+      let t = -1;
+      if (strategy === "queue") t = nextTask < SIM_PAGES ? nextTask : -1;
+      else for (let i = k * perChunk; i < Math.min(SIM_PAGES, (k + 1) * perChunk); i++) if (!done.has(i)) { t = i; break; }
+      if (t >= 0 && (w < 0 || free[k] < free[w])) { w = k; task = t; }
+    }
+    if (strategy === "queue") nextTask++;
+    const start = free[w], waitEnd = start + waits[task] + perTask;
+    const cpuStart = gilBound ? Math.max(waitEnd, gilFree) : waitEnd;
+    const cpuEnd = cpuStart + cpu;
+    if (gilBound) gilFree = cpuEnd;
+    free[w] = cpuEnd;  done.add(task);
+    tasks.push({ w, start, waitEnd: Math.min(waitEnd, cpuEnd), cpuStart, cpuEnd });
+  }
+  return { tasks, workers, end: Math.max(...tasks.map(t => t.cpuEnd)) };
+}
+
+function drawSim(progress) {
+  const model = $("simModel").value, cpu = Number($("simCpu").value);
+  const workers = Number($("simW").value), slow = $("simSlow").checked, strat = $("simStrat").value;
+  $("simWv").textContent = workers;  $("simCpuv").textContent = cpu;
+  const sim = simulate(model, workers, cpu, slow, strat);
+  const base = simulate("sequential", 1, cpu, slow, "queue");       // sequential reference
+  const ctx = prepareCanvas($("sim"));
+  const left = 40, right = ctx.W - 10, top = 8;
+  const rowH = Math.min(24, (ctx.H - top - 22) / sim.workers);
+  const scale = (right - left) / base.end;                          // same time axis as sequential
+  const t = progress * base.end;
+
+  ctx.font = "10px system-ui";
+  for (let w = 0; w < sim.workers; w++) { ctx.fillStyle = cssVar("--mute");  ctx.fillText((model === "processes" ? "p" : "w") + w, 6, top + w * rowH + rowH * 0.7); }
+  let busy = 0;
+  for (const k of sim.tasks) {
+    const y = top + k.w * rowH + 1;
+    if (k.start < t) {                                              // waiting part (grey)
+      ctx.fillStyle = "#8d97c455";
+      ctx.fillRect(left + k.start * scale, y, (Math.min(k.waitEnd, t) - k.start) * scale, rowH - 2);
+    }
+    if (k.cpuEnd > k.waitEnd && t > k.cpuStart) {   // CPU part (colour)
+      ctx.fillStyle = COLOR[model];
+      const a = left + k.cpuStart * scale, b = Math.min(k.cpuEnd, t);
+      if (b > k.cpuStart) ctx.fillRect(a, y, (b - k.cpuStart) * scale, rowH - 2);
+    }
+    busy += k.cpuEnd - k.start;
+  }
+  ctx.strokeStyle = cssVar("--ink");                                // "now" line
+  ctx.beginPath();  ctx.moveTo(left + t * scale, top - 2);  ctx.lineTo(left + t * scale, top + sim.workers * rowH);  ctx.stroke();
+  ctx.fillStyle = cssVar("--mute");
+  ctx.fillText("sequential would finish here", Math.min(right - 130, left + base.end * scale - 130), ctx.H - 6);
+  ctx.fillRect(left + base.end * scale - 1, top, 1, sim.workers * rowH);
+
+  const idle = 100 * (1 - busy / (sim.workers * sim.end));
+  $("simInfo").innerHTML = `<span class="tag">total ${sim.end.toFixed(1)} units</span> <span class="tag">speedup ${(base.end / sim.end).toFixed(2)}x</span> <span class="tag">idle ${idle.toFixed(0)}%</span><br><span style="color:var(--mute);font-size:13px">${SIM_TEXT[model]}</span>`;
+}
+["simModel", "simW", "simCpu", "simStrat", "simSlow"].forEach(id => $(id).oninput = () => drawSim(1));
+$("simBtn").onclick = () => animate(drawSim, 3000);
+
+/* ---- 3.8 Draw everything ---- */
+function drawAll() {
+  drawCards();  drawSim(1);  drawRace(1);  drawReplay(1);  drawSkew(1);  drawLineCharts();
+}
+drawAll();
+addEventListener("resize", drawAll);
+
+/* ---- 3.9 Live panel (only when served by app.py) ---- */
+async function setupLivePanel() {
+  if (!location.protocol.startsWith("http")) return;               // opened as a file: no server to talk to
+  let experiments;
+  try { experiments = await (await fetch("/api/experiments")).json(); } catch { return; }
+
+  $("livePanel").style.display = "block";
+  $("expSel").add(new Option("all experiments (slow)", "all"));
+  experiments.forEach(e => $("expSel").add(new Option(e.name, e.name)));
+  $("expSel").value = "scaling";
+  const showAbout = () => {
+    const e = experiments.find(x => x.name === $("expSel").value);
+    $("expAbout").textContent = e ? e.about : "Runs every experiment. Takes 10-30 minutes.";
+  };
+  $("expSel").onchange = showAbout;  showAbout();
+
+  let wasRunning = false;
+  async function poll() {                                          // ask app.py what the background job is doing
+    const s = await (await fetch("/api/status")).json();
+    $("jobState").textContent = s.running ? "running: " + s.name : (s.exit_code === null ? "idle" : "finished (exit " + s.exit_code + ")");
+    $("runBtn").disabled = s.running;
+    if (s.log.length) { $("log").hidden = false;  $("log").textContent = s.log.join("\n");  $("log").scrollTop = 1e9; }
+    if (wasRunning && !s.running) location.reload();               // job just ended: reload to show new results
+    wasRunning = s.running;
+  }
+  $("runBtn").onclick = async () => {
+    const res = await fetch("/api/run", { method: "POST",
+      body: JSON.stringify({ experiments: $("expSel").value, quick: $("quick").checked }) });
+    if (!res.ok) alert((await res.json()).message);
+    if (res.ok) wasRunning = true;
+    poll();
+  };
+  setInterval(poll, 1000);  poll();
+}
+setupLivePanel();
+
+/* ---- 3.9 Panel 7: load-balancer bars (plain DOM, no canvas) ---- */
+(function drawLb() {
+  if (!D.lb || !D.lb.length) { $("lbPanel").style.display = "none"; return; }
+  const groups = [...new Set(D.lb.map(r => r.group))];
+  $("lbBars").innerHTML = groups.map(g => {
+    const rows = D.lb.filter(r => r.group === g), max = Math.max(...rows.map(r => r.total_time));
+    return `<h3 style="margin:14px 0 6px;font-size:14px;color:var(--mute)">${g}</h3>` + rows.map(r => `
+      <div style="display:flex;align-items:center;gap:8px;margin:3px 0;font-size:13px">
+        <span style="width:150px">${r.label}</span>
+        <span style="height:14px;border-radius:4px;background:#4aa3ff;width:${(260 * r.total_time / max).toFixed(0)}px"></span>
+        <span>${r.total_time.toFixed(2)} s ${r.ok < r.n ? "(" + r.ok + "/" + r.n + " ok)" : ""}
+          <span style="color:var(--mute)">${r.hits ? "hits " + r.hits.join(" / ") : ""}</span></span>
+      </div>`).join("");
+  }).join("");
+})();
+
+/* ---- 3.10 Arena: the 5 policies on identical traffic ---- */
+/* ARENA START */
+(function arena() {
+  const POL = ["round_robin", "random", "least_loaded", "p2c", "ewma"];
+  const N = 4, BASE = 0.25, TRAVEL = 0.18;          // backends, seconds to serve 1 request, balancer->backend time
+  const TRIES = 3, STREAK = 3, EJECT = 2, START_MS = 1, ALPHA = 0.3;   // same numbers as lb_proxy.py / balancer.py
+  const w = { t: 0, next: 0, load: 9, slow: 4, dead: Array(N).fill(false), speed: 1, paused: false, visible: true };
+  let seed = 7;                                       // same arrivals every Reset, so runs are comparable
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+                      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const pickOne = list => list[Math.floor(Math.random() * list.length)];
+
+  /** JS port of balancer.py: same 5 policies, circuit breaker uses simulated time. */
+  class LB {
+    constructor(policy) { this.p = policy; this.n = 0; this.inflight = Array(N).fill(0);
+                          this.lat = Array(N).fill(START_MS); this.down = Array(N).fill(0); }
+    pick() {
+      let ok = [...Array(N).keys()].filter(i => this.down[i] <= w.t);
+      if (!ok.length) ok = [...Array(N).keys()];       // all ejected: ignore ejection, never refuse work
+      const best = score => ok.reduce((m, i) => (score(i) < score(m) ? i : m));
+      let c;
+      if (this.p === "round_robin") c = ok[this.n++ % ok.length];
+      else if (this.p === "random") c = pickOne(ok);
+      else if (this.p === "p2c") {
+        const a = pickOne(ok), b = ok.length > 1 ? pickOne(ok.filter(i => i !== a)) : a;
+        c = this.inflight[b] < this.inflight[a] ? b : a;
+      } else if (this.p === "ewma") c = best(i => (this.inflight[i] + 1) * this.lat[i]);
+      else c = best(i => this.inflight[i]);            // least_loaded
+      this.inflight[c]++;
+      return c;
+    }
+    done(i, ms) { this.inflight[i]--; if (ms != null) this.lat[i] += ALPHA * (ms - this.lat[i]); }
+    eject(i) { this.down[i] = w.t + EJECT; }
+  }
+
+  const arenas = POL.map(policy => ({ policy, lb: new LB(policy), bk: [], dots: [], lat: [], hits: [],
+                                      streak: [], done: 0, lost: 0, canvas: document.createElement("canvas"), ctx: null }));
+  function reset() {
+    seed = 7;  w.t = 0;  w.next = 0;
+    for (const a of arenas) {
+      a.lb = new LB(a.policy);  a.dots = [];  a.lat = [];  a.done = a.lost = 0;
+      a.bk = Array.from({ length: N }, () => ({ q: [], cur: null }));
+      a.hits = Array(N).fill(0);  a.streak = Array(N).fill(0);
+    }
+  }
+
+  const send = (a, r) => { r.w = a.lb.pick();  r.sent = w.t;  r.arr = w.t + TRAVEL;  a.dots.push(r); };
+  function fail(a, r) {                                // connection refused / reset: failover like lb_proxy.py
+    a.lb.done(r.w);                                    // no latency sample: a failure must not teach ewma
+    if (++a.streak[r.w] >= STREAK) { a.lb.eject(r.w);  a.streak[r.w] = 0; }
+    if (++r.tries >= TRIES) a.lost++; else send(a, r);
+  }
+  function step(a, dt) {
+    const arrived = a.dots.filter(r => r.arr <= w.t);
+    a.dots = a.dots.filter(r => r.arr > w.t);
+    for (const r of arrived) w.dead[r.w] ? fail(a, r) : a.bk[r.w].q.push(r);
+    a.bk.forEach((b, i) => {
+      if (w.dead[i] && (b.cur || b.q.length)) {        // a backend that just died drops everything it held
+        const held = [b.cur, ...b.q].filter(Boolean);  b.cur = null;  b.q = [];
+        held.forEach(r => fail(a, r));
+        return;
+      }
+      if (!b.cur && b.q.length) { b.cur = b.q.shift();  b.cur.left = BASE * (i === N - 1 ? w.slow : 1) * b.cur.jit; }
+      if (b.cur && (b.cur.left -= dt) <= 0) {          // finished: tell the balancer how long it took
+        const r = b.cur;  b.cur = null;
+        a.lb.done(i, (w.t - r.sent) * 1000);  a.hits[i]++;  a.streak[i] = 0;  a.done++;
+        a.lat.push(w.t - r.born);  if (a.lat.length > 300) a.lat.shift();
+      }
+    });
+  }
+  function tick(dt) {
+    w.t += dt;
+    while (w.t >= w.next) {                            // Poisson arrivals, identical for every arena
+      const jit = 0.7 + 0.6 * rnd(), born = w.next;
+      for (const a of arenas) send(a, { born, jit, tries: 0 });
+      w.next += -Math.log(1 - rnd()) / w.load;
+    }
+    for (const a of arenas) step(a, dt);
+  }
+
+  /* mean / p95 over finished requests PLUS the age of requests still waiting; otherwise a policy that
+     buries requests in a queue would look fast because those never finish */
+  const stat = a => { const pending = [...a.dots, ...a.bk.flatMap(b => (b.cur ? [b.cur] : []).concat(b.q))].map(r => w.t - r.born);
+    const s = a.lat.concat(pending).sort((x, y) => x - y);
+    return { mean: s.length ? s.reduce((x, y) => x + y, 0) / s.length : 0, p95: s.length ? s[Math.floor(s.length * 0.95)] : 0 }; };
+
+  function draw(a, rank) {
+    const ctx = a.ctx, W = ctx.W, H = ctx.H;
+    const ink = cssVar("--ink"), mute = cssVar("--mute"), line = cssVar("--line");
+    ctx.clearRect(0, 0, W, H);
+    const lx = 30, ly = H / 2, x0 = W - 92, ys = i => 46 + i * (H - 100) / (N - 1);
+    ctx.font = "600 13px system-ui";  ctx.fillStyle = ink;  ctx.fillText(a.policy, 10, 18);
+    if (rank) { ctx.fillStyle = rank === 1 ? "#e6b800" : mute;  ctx.fillText("#" + rank, W - 30, 18); }
+    for (let i = 0; i < N; i++) {
+      const dead = w.dead[i], ej = a.lb.down[i] > w.t, y = ys(i);
+      ctx.strokeStyle = line;  ctx.setLineDash(ej ? [4, 4] : []);
+      ctx.beginPath();  ctx.moveTo(lx + 16, ly);  ctx.lineTo(x0, y);  ctx.stroke();  ctx.setLineDash([]);
+      ctx.fillStyle = dead ? "#d73027" : ej ? "#8d97c4" : i === N - 1 && w.slow > 1 ? "#d9531e" : "#1a9850";
+      ctx.fillRect(x0, y - 17, 82, 34);
+      ctx.fillStyle = "#fff";  ctx.font = "600 11px system-ui";
+      ctx.fillText(`B${i + 1} x${i === N - 1 ? w.slow : 1}${dead ? " DEAD" : ej ? " out" : ""}`, x0 + 6, y - 3);
+      ctx.font = "10px system-ui";
+      ctx.fillText(a.done ? Math.round(100 * a.hits[i] / a.done) + "% of traffic" : "-", x0 + 6, y + 11);
+      const b = a.bk[i], cells = (b.cur ? [b.cur] : []).concat(b.q);
+      cells.slice(0, 12).forEach((r, k) => {           // the queue grows to the LEFT of the backend
+        ctx.fillStyle = `hsl(${Math.max(0, 120 - (w.t - r.born) * 90)},75%,50%)`;
+        ctx.fillRect(x0 - 13 - k * 11, y - 5, 9, 10);
+      });
+      if (cells.length > 12) { ctx.fillStyle = mute;  ctx.font = "10px system-ui";  ctx.fillText("+" + (cells.length - 12), x0 - 160, y + 3); }
+    }
+    ctx.fillStyle = "#4aa3ff";  ctx.beginPath();  ctx.arc(lx, ly, 16, 0, 7);  ctx.fill();
+    ctx.fillStyle = "#fff";  ctx.font = "700 11px system-ui";  ctx.fillText("LB", lx - 8, ly + 4);
+    for (const r of a.dots) {                          // requests flying from the balancer to the chosen backend
+      const f = Math.min(1, (w.t - r.sent) / TRAVEL), y = ys(r.w);
+      ctx.fillStyle = w.dead[r.w] ? "#d73027" : "#4aa3ff";
+      ctx.beginPath();  ctx.arc(lx + 16 + (x0 - 13 - lx - 16) * f, ly + (y - ly) * f, 3.5, 0, 7);  ctx.fill();
+    }
+    const s = stat(a);
+    ctx.fillStyle = mute;  ctx.font = "11px system-ui";
+    ctx.fillText(`mean ${(s.mean * 1000).toFixed(0)} ms · p95 ${(s.p95 * 1000).toFixed(0)} ms · done ${a.done} · failed ${a.lost}`, 10, H - 8);
+  }
+
+  function frame(now, last) {
+    const dt = Math.min(0.05, (now - last) / 1000) * w.speed;
+    if (w.visible && !w.paused) for (let left = dt; left > 0; left -= 0.02) tick(Math.min(0.02, left));
+    const ranked = arenas.filter(a => a.lat.length >= 20).sort((x, y) => stat(x).p95 - stat(y).p95);
+    if (w.visible) arenas.forEach(a => draw(a, ranked.indexOf(a) + 1));
+    requestAnimationFrame(t => frame(t, now));
+  }
+
+  /* wiring: build the cards, then bind the controls */
+  const grid = $("arenaGrid");
+  function sizeCanvases() { arenas.forEach(a => { a.ctx = prepareCanvas(a.canvas); }); }
+  arenas.forEach(a => {
+    const card = document.createElement("div");  card.className = "card";  card.style.padding = "8px";
+    a.canvas.setAttribute("height", "250");  card.appendChild(a.canvas);  grid.appendChild(card);
+  });
+  for (let i = 0; i < N; i++) {
+    const b = document.createElement("button");  b.textContent = `kill B${i + 1}`;
+    b.onclick = () => { w.dead[i] = !w.dead[i];  b.textContent = (w.dead[i] ? "revive B" : "kill B") + (i + 1);
+                        b.style.borderColor = w.dead[i] ? "#d73027" : ""; };
+    $("aKill").appendChild(b);
+  }
+  $("aLoad").oninput = e => { w.load = +e.target.value;  $("aLoadV").textContent = w.load; };
+  $("aSlow").oninput = e => { w.slow = +e.target.value;  $("aSlowV").textContent = "x" + w.slow; };
+  $("aSpeed").onchange = e => { w.speed = +e.target.value; };
+  $("aPause").onclick = e => { w.paused = !w.paused;  e.target.innerHTML = w.paused ? "&#9654; Resume" : "&#10074;&#10074; Pause"; };
+  $("aReset").onclick = reset;
+  new IntersectionObserver(es => { w.visible = es[0].isIntersecting; }).observe($("arenaPanel"));   // save CPU off-screen
+  addEventListener("resize", sizeCanvases);
+  reset();  sizeCanvases();  requestAnimationFrame(t => frame(t, t));
+})();
+/* ARENA END */
+
+/* ---- 3.11 Plain-English answer: "Which one should I use?" (numbers come from the saved results) ---- */
+(function picker() {
+  const best = (rows, key) => rows.reduce((a, b) => (b[key] > a[key] ? b : a));
+  const at64 = a => D.scaling.find(r => r.approach === a && r.workers === 64);
+  const fx = (r, s) => (r ? `${r.approach} ${r.speedup.toFixed(1)}x` : "");
+  const rounds = [...new Set(D.cpu.map(r => r.cpu_rounds))].sort((a, b) => a - b);
+  const mid = rounds[Math.floor(rounds.length / 2)];                           // a middle CPU load, e.g. 20,000 hash rounds per page
+  const cpuAt = D.cpu.filter(r => r.cpu_rounds === mid).sort((a, b) => a.total_time - b.total_time);
+
+  const answers = {
+    io: () => ({
+      title: "Pages mostly wait (I/O-bound): use asyncio, or threads if you want simpler code",
+      why: "While one page is waiting for the server, the program can start other pages. That needs no extra CPU, so one thread (asyncio) or a few dozen threads are enough. Separate processes only add start-up cost and memory.",
+      proof: at64("threads") ? `Measured with 64 workers (speedup over one-by-one): ${["threads", "asyncio", "processes"].map(a => fx(at64(a), "")).filter(Boolean).join(", ")}.` : "Run the scaling experiment to see numbers here." }),
+    cpu: () => ({
+      title: "Pages need heavy computing (CPU-bound): use multiprocessing, about one process per CPU core",
+      why: "Computing keeps the CPU busy, so overlapping waits gains nothing. Python threads cannot compute in parallel because of the GIL, but separate processes each have their own GIL and run on different cores.",
+      proof: D.cores > 1 && cpuAt.length
+        ? `Measured at ${mid.toLocaleString()} hash rounds per page on ${D.cores} cores (total time, lower is better): ${cpuAt.map(r => `${r.approach} ${r.total_time.toFixed(2)} s`).join(", ")}.`
+        : `The saved results were measured on ${D.cores} core, so they cannot show this. Run the benchmark on a multi-core computer, or use the Concurrency lab above: it uses your own cores.` }),
+    mixed: () => ({
+      title: "Both: use the hybrid, asyncio for downloading plus a process pool for parsing",
+      why: "Asyncio keeps hundreds of downloads in flight with one thread, while the process pool spreads the heavy parsing over all cores. Neither part blocks the other.",
+      proof: cpuAt.length ? `At ${mid.toLocaleString()} hash rounds per page (this machine, ${D.cores} core${D.cores > 1 ? "s" : ""}): ${cpuAt.map(r => `${r.approach} ${r.total_time.toFixed(2)} s`).join(", ")}.` : "Run the cpu experiment to see numbers here." }),
+  };
+  const labels = { io: "My pages mostly wait", cpu: "My pages need heavy computing", mixed: "Both" };
+  function show(k) {
+    const a = answers[k]();
+    $("pickAnswer").innerHTML = `<div style="grid-column:1/-1"><h3>${a.title}</h3>${a.why}<p style="margin:10px 0 0;color:var(--mute)">${a.proof}</p></div>`;
+    [...$("pickRow").children].forEach(b => { b.style.borderColor = b.dataset.k === k ? "#4aa3ff" : ""; });
+  }
+  Object.keys(labels).forEach(k => {
+    const b = document.createElement("button");  b.textContent = labels[k];  b.dataset.k = k;
+    b.onclick = () => show(k);  $("pickRow").appendChild(b);
+  });
+  show("io");
+})();
+
+/* ---- 3.12 Concurrency lab: the same two ideas measured with real browser cores ---- */
+/* LAB START */
+(function lab() {
+  const JOBS = 16, MS = 80;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const burnSrc = "let x=1;for(let i=0;i<n;i++)x=(Math.imul(x,1664525)+1013904223)|0;return x;";
+  const burn = new Function("n", burnSrc);                    // the SAME maths runs on the main thread and in the workers
+  const WORKER = `const burn=new Function("n",${JSON.stringify(burnSrc)});
+    onmessage=e=>{const d=e.data; if(d.kind==="io") setTimeout(()=>postMessage(1),d.ms); else postMessage(burn(d.n));};`;
+  const cores = navigator.hardwareConcurrency || 2, nWorkers = Math.min(cores, 16);
+  let iters = 0;
+  function calibrate() {                                       // how many loop turns take about MS milliseconds here?
+    if (iters) return;
+    burn(2e6);  const t = performance.now();  burn(2e6);
+    iters = Math.max(1e5, Math.round(MS / ((performance.now() - t) / 2e6)));
+  }
+
+  const one = kind => (kind === "io" ? sleep(MS) : burn(iters));
+  const models = {
+    "one by one": async kind => { for (let i = 0; i < JOBS; i++) await one(kind); },
+    "event loop (like asyncio)": kind => Promise.all(Array.from({ length: JOBS }, () => one(kind))),   // CPU jobs still run one after another: one thread
+  };
+
+  /** Worker pool = ProcessPoolExecutor: start the workers first (not timed), then a shared queue hands each free worker the next job. */
+  async function startPool() {
+    const url = URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" }));
+    const ws = Array.from({ length: nWorkers }, () => new Worker(url));
+    await Promise.all(ws.map(w => new Promise(r => { w.onmessage = r;  w.postMessage({ kind: "io", ms: 0 }); })));   // warm-up round trip
+    return ws;
+  }
+  const runPool = (ws, kind) => new Promise(resolve => {
+    let next = 0, done = 0;
+    const feed = w => { if (next < JOBS) { next++;  w.postMessage({ kind, ms: MS, n: iters }); } };
+    ws.forEach(w => { w.onmessage = () => (++done === JOBS ? resolve() : feed(w)); });
+    ws.forEach(feed);
+  });
+
+  const timed = async fn => { const t = performance.now();  await fn();  return (performance.now() - t) / 1000; };
+  const COLORS = ["#777777", COLOR.asyncio, COLOR.processes];
+
+  async function run() {
+    const kind = $("labKind").value, names = [...Object.keys(models), `worker pool (${nWorkers} workers, like multiprocessing)`];
+    $("labBars").innerHTML = names.map((n, i) => `<div style="display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px">
+      <span style="width:290px">${n}</span><span id="lb${i}" style="height:18px;border-radius:5px;background:${COLORS[i]};width:0;transition:width .4s"></span>
+      <span id="lt${i}" style="color:var(--mute)">waiting...</span></div>`).join("");
+    $("labSay").textContent = "";
+    calibrate();
+    const t = [];
+    const show = i => { const max = Math.max(...t);  t.forEach((v, j) => { $("lb" + j).style.width = (360 * v / max) + "px";
+      $("lt" + j).textContent = `${v.toFixed(2)} s` + (j ? `  ·  ${(t[0] / v).toFixed(1)}x faster` : "  ·  baseline"); }); };
+    for (const [i, name] of Object.keys(models).entries()) {
+      $("lt" + i).textContent = "running...";  await sleep(50);              // let the page paint before a blocking run
+      t.push(await timed(() => models[name](kind)));  show(i);
+    }
+    $("lt2").textContent = "starting workers...";
+    let ws;
+    try { ws = await startPool(); } catch (e) { $("lt2").textContent = "Web Workers are not available here"; return; }
+    $("lt2").textContent = "running...";  await sleep(50);
+    t.push(await timed(() => runPool(ws, kind)));  ws.forEach(w => w.terminate());  show(2);
+    $("labSay").textContent = explain(kind, t[0] / t[1], t[0] / t[2]);
+  }
+
+  function explain(kind, loop, pool) {
+    if (kind === "io") return `Waiting can overlap. The event loop started all ${JOBS} waits together and finished about ${loop.toFixed(0)}x faster with a single thread. ` +
+      `Each worker handles one job at a time, so the pool overlaps only ${nWorkers} wait${nWorkers > 1 ? "s" : ""} at once (${pool.toFixed(1)}x). For I/O-bound work asyncio or threads are the cheaper choice.`;
+    return loop < 1.3 && pool > 1.3
+      ? `Computing cannot overlap on one thread, so the event loop gained nothing (${loop.toFixed(1)}x). The workers ran on different cores at the same time and were ${pool.toFixed(1)}x faster. This is why CPU-bound Python needs multiprocessing.`
+      : `Computing cannot overlap on one thread (event loop ${loop.toFixed(1)}x). The worker pool gave ${pool.toFixed(1)}x. If that is close to 1, your browser reports only ${cores} core${cores > 1 ? "s" : ""} or another program was using the CPU: close other apps and run again.`;
+  }
+
+  $("labCores").textContent = `${cores} logical core${cores > 1 ? "s" : ""} detected`;
+  $("labRun").onclick = async e => { e.target.disabled = true;  try { await run(); } finally { e.target.disabled = false; } };
+})();
+/* LAB END */
+</script>
+</body>
+</html>

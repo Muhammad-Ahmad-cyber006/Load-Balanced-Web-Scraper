@@ -1,0 +1,5 @@
+aiohttp>=3.9
+psutil>=5.9
+matplotlib>=3.7
+# optional (Linux/macOS): faster event loop for the uvloop experiment
+# uvloop>=0.19

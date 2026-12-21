@@ -1,0 +1,25 @@
+machine: 5 logical cores, 4.7 GB RAM free -> room for 48 processes, 4096 threads, 10000 coroutines (close browsers etc. before a run to raise this)
+== scaling: I/O-bound scaling: speedup / efficiency vs workers (Amdahl + Karp-Flatt).
+  sequential w=1     queue         0.91s  speedup   1.00  thr     21.9/s  ok 20/20  lost 0  cpu     5%  mem    0.2MB
+  threads    w=1     queue         0.85s  speedup   1.08  thr     23.6/s  ok 20/20  lost 0  cpu     4%  mem    0.1MB
+  threads    w=2     queue         0.43s  speedup   2.11  thr     46.3/s  ok 20/20  lost 0  cpu     9%  mem    0.0MB
+  threads    w=4     queue         0.23s  speedup   4.02  thr     88.1/s  ok 20/20  lost 0  cpu    13%  mem    0.1MB
+  threads    w=8     queue         0.14s  speedup   6.56  thr    143.9/s  ok 20/20  lost 0  cpu    29%  mem    0.2MB
+  threads    w=16    queue         0.10s  speedup   9.27  thr    203.2/s  ok 20/20  lost 0  cpu    20%  mem    0.3MB
+  threads    w=32    queue         0.08s  speedup  11.90  thr    260.9/s  ok 20/20  lost 0  cpu    52%  mem    0.6MB
+  threads    w=64    queue         0.07s  speedup  12.45  thr    273.0/s  ok 20/20  lost 0  cpu    41%  mem    1.0MB
+  processes  w=1     queue         0.87s  speedup   1.05  thr     23.1/s  ok 20/20  lost 0  cpu     7%  mem   88.6MB
+  processes  w=2     queue         0.45s  speedup   2.02  thr     44.4/s  ok 20/20  lost 0  cpu    16%  mem  177.2MB
+  processes  w=4     queue         0.32s  speedup   2.85  thr     62.4/s  ok 20/20  lost 0  cpu    44%  mem  354.5MB
+  processes  w=8     queue         0.19s  speedup   4.75  thr    104.1/s  ok 20/20  lost 0  cpu    36%  mem  709.1MB
+  processes  w=16    queue         0.26s  speedup   3.57  thr     78.2/s  ok 20/20  lost 0  cpu    51%  mem 1417.1MB
+  processes  w=32    queue         0.24s  speedup   3.78  thr     82.8/s  ok 20/20  lost 0  cpu    58%  mem 2826.2MB
+  skipped processes w=64: needs 64 procs, this machine has room for 48
+  asyncio    w=1     queue         1.01s  speedup   0.91  thr     19.9/s  ok 20/20  lost 0  cpu    21%  mem    7.0MB
+  asyncio    w=2     queue         0.42s  speedup   2.16  thr     47.4/s  ok 20/20  lost 0  cpu     5%  mem    0.0MB
+  asyncio    w=4     queue         0.21s  speedup   4.27  thr     93.6/s  ok 20/20  lost 0  cpu     5%  mem    0.0MB
+  asyncio    w=8     queue         0.13s  speedup   6.98  thr    153.1/s  ok 20/20  lost 0  cpu     8%  mem    0.1MB
+  asyncio    w=16    queue         0.09s  speedup  10.10  thr    221.5/s  ok 20/20  lost 0  cpu    11%  mem    0.1MB
+  asyncio    w=32    queue         0.06s  speedup  15.77  thr    345.9/s  ok 20/20  lost 0  cpu    35%  mem    0.1MB
+  asyncio    w=64    queue         0.07s  speedup  13.21  thr    289.6/s  ok 20/20  lost 0  cpu    43%  mem    0.0MB
+done -> /tmp/pdc-validation.db  (1 runs skipped: not enough free memory)
